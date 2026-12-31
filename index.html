@@ -256,5 +256,141 @@ sel.addEventListener('change',function(){set(sel.value);try{localStorage.setItem
 try{var k=localStorage.getItem('lang');if(L.hasOwnProperty(k))set(k)}catch(e){}
 })();
 </script>
+<script>
+// تأثير 3D: الضغط على الصورة يخرجها، وأي ضغط أو لمس أو تمرير يعيدها
+(function () {
+  function init() {
+    var img = document.querySelector('.photo');
+    if (!img) return;
+
+    var DURATION = 700; // مدة الحركة بالملي ثانية
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var clone = null, shade = null, frame = 0;
+    var p = 0, target = 0;          // 0 = في مكانها، 1 = خارجة
+    var tiltX = 0, tiltY = 0;
+    var last = 0, openedAt = 0;
+
+    img.style.cursor = 'zoom-in';
+    img.tabIndex = 0;
+    img.setAttribute('role', 'button');
+
+    function create() {
+      var s = getComputedStyle(img);
+      shade = document.createElement('div');
+      shade.style.cssText = 'position:fixed;inset:0;z-index:9998;background:#000;opacity:0;pointer-events:none';
+
+      clone = document.createElement('img');
+      clone.src = img.currentSrc || img.src;
+      clone.alt = '';
+      clone.style.cssText = 'position:fixed;left:0;top:0;margin:0;max-width:none;box-sizing:border-box;z-index:9999;cursor:zoom-out;will-change:transform';
+      clone.style.objectFit = s.objectFit;
+      clone.style.objectPosition = s.objectPosition;
+      clone.style.borderRadius = s.borderRadius;
+      clone.style.borderStyle = s.borderStyle;
+      clone.style.borderColor = s.borderColor;
+      clone.style.padding = '0';
+      clone.style.outlineStyle = s.outlineStyle;
+      clone.style.outlineColor = s.outlineColor;
+      clone.dataset.outline = parseFloat(s.outlineWidth) || 0;
+      clone.dataset.border = parseFloat(s.borderWidth) || 0;
+
+      document.body.appendChild(shade);
+      document.body.appendChild(clone);
+      img.style.visibility = 'hidden';
+    }
+
+    function draw() {
+      var r = img.getBoundingClientRect(); // يُقرأ كل مرة حتى ترجع لمكانها أثناء التمرير
+      var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      var bigW = Math.min(vw * 0.85, vh * 0.75 * r.width / r.height, 520);
+      var k = bigW / r.width;
+      var bigH = r.height * k;
+
+      var e = p * p * (3 - 2 * p); // حركة ناعمة
+      var cx = r.left + r.width / 2 + (vw / 2 - r.left - r.width / 2) * e;
+      var cy = r.top + r.height / 2 + (vh / 2 - r.top - r.height / 2) * e;
+      var scale = 1 / k + (1 - 1 / k) * e;
+      var flip = reduce ? 0 : Math.sin(e * Math.PI) * 35; // دوران أثناء الخروج والرجوع
+
+      clone.style.width = bigW + 'px';
+      clone.style.height = bigH + 'px';
+      clone.style.borderWidth = (clone.dataset.border * k) + 'px';
+      clone.style.outlineWidth = (clone.dataset.outline * k) + 'px';
+      clone.style.transform =
+        'translate(' + (cx - bigW / 2) + 'px,' + (cy - bigH / 2) + 'px) ' +
+        'perspective(900px) ' +
+        'rotateY(' + (flip + tiltY * e) + 'deg) ' +
+        'rotateX(' + (tiltX * e) + 'deg) ' +
+        'scale(' + scale + ')';
+      clone.style.boxShadow = '0 ' + (40 * e) + 'px ' + (80 * e) + 'px rgba(0,0,0,' + (0.6 * e) + ')';
+      shade.style.opacity = 0.7 * e;
+    }
+
+    function loop(now) {
+      var step = reduce ? 1 : Math.min(now - last, 50) / DURATION;
+      last = now;
+      p = target ? Math.min(p + step, 1) : Math.max(p - step, 0);
+
+      if (!target && p === 0) {
+        img.style.visibility = '';
+        clone.remove();
+        shade.remove();
+        clone = shade = null;
+        frame = 0;
+        return;
+      }
+      draw();
+      frame = requestAnimationFrame(loop);
+    }
+
+    function set(value) {
+      target = value;
+      if (value) openedAt = Date.now();
+      if (!clone) create();
+      if (!frame) {
+        last = performance.now();
+        draw();
+        frame = requestAnimationFrame(loop);
+      }
+    }
+
+    function close() {
+      if (target && Date.now() - openedAt > 250) set(0);
+    }
+
+    document.addEventListener('click', function (ev) {
+      if (target) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        set(0);
+      } else if (ev.target === img || ev.target === clone) {
+        set(1);
+      }
+    }, true);
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') close();
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === img) {
+        ev.preventDefault();
+        set(target ? 0 : 1);
+      }
+    });
+
+    ['scroll', 'wheel', 'touchmove', 'resize'].forEach(function (name) {
+      window.addEventListener(name, close, { passive: true });
+    });
+
+    // ميلان ثلاثي الأبعاد مع حركة الماوس (على الكمبيوتر)
+    window.addEventListener('pointermove', function (ev) {
+      if (!target || reduce || ev.pointerType !== 'mouse') return;
+      tiltY = (ev.clientX / window.innerWidth - 0.5) * 24;
+      tiltX = -(ev.clientY / window.innerHeight - 0.5) * 24;
+    });
+  }
+
+  if (document.readyState === 'complete') init();
+  else window.addEventListener('load', init);
+})();
+</script>
 </body>
 </html>
